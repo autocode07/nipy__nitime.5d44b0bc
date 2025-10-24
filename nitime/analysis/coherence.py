@@ -62,58 +62,23 @@ class CoherenceAnalyzer(BaseAnalyzer):
 
         """
         BaseAnalyzer.__init__(self, input)
-
-        # Set the variables for spectral estimation (can also be entered by
-        # user):
+        
+        # Set default method if none provided
         if method is None:
-            self.method = {'this_method': 'welch',
-                           'Fs': self.input.sampling_rate}
+            self.method = {'this_method': 'welch'}
         else:
             self.method = method
-
-        # If an input is provided, get the sampling rate from there, if you
-        # want to over-ride that, input a method with a 'Fs' field specified:
-        self.method['Fs'] = self.method.get('Fs', self.input.sampling_rate)
-
-        self._unwrap_phases = unwrap_phases
-
-        # The following only applies to the welch method:
-        if (self.method.get('this_method') == 'welch' or
-            self.method.get('this_method') is None):
-
-            # If the input is shorter than NFFT, all the coherences will be
-            # 1 per definition. Throw a warning about that:
-            self.method['NFFT'] = self.method.get('NFFT', tsa.default_nfft)
-            self.method['n_overlap'] = self.method.get('n_overlap',
-                                                       tsa.default_n_overlap)
-            if (self.input.shape[-1] <
-                            (self.method['NFFT'] + self.method['n_overlap'])):
-                e_s = "In nitime.analysis, the provided input time-series is"
-                e_s += " shorter than the requested NFFT + n_overlap. All "
-                e_s += "coherence values will be set to 1."
-                warnings.warn(e_s, RuntimeWarning)
+            
+        # Set sampling rate in method
+        if input is not None:
+            self.method['Fs'] = self.method.get('Fs', input.sampling_rate)
+            
+        self.unwrap_phases = unwrap_phases
 
     @desc.setattr_on_read
     def coherency(self):
         """The standard output for this kind of analyzer is the coherency """
-        data = self.input.data
-        tseries_length = data.shape[0]
-        spectrum_length = self.spectrum.shape[-1]
-
-        coherency = np.zeros((tseries_length,
-                              tseries_length,
-                              spectrum_length), dtype=complex)
-
-        for i in range(tseries_length):
-            for j in range(i, tseries_length):
-                coherency[i][j] = tsa.coherency_spec(self.spectrum[i][j],
-                                                     self.spectrum[i][i],
-                                                     self.spectrum[j][j])
-
-        idx = tril_indices(tseries_length, -1)
-        coherency[idx[0], idx[1], ...] = coherency[idx[1], idx[0], ...].conj()
-
-        return coherency
+        return tsa.coherency_spec(self.spectrum)
 
     @desc.setattr_on_read
     def spectrum(self):
@@ -121,7 +86,7 @@ class CoherenceAnalyzer(BaseAnalyzer):
         The spectra of each of the channels and cross-spectra between
         different channels  in the input TimeSeries object
         """
-        f, spectrum = tsa.get_spectra(self.input.data, method=self.method)
+        f, spectrum = tsa.get_spectra(self.input, method=self.method)
         return spectrum
 
     @desc.setattr_on_read
@@ -129,10 +94,7 @@ class CoherenceAnalyzer(BaseAnalyzer):
         """
         The central frequencies in the bands
         """
-
-        #XXX Use NFFT in the method in order to calculate these, without having
-        #to calculate the spectrum:
-        f, spectrum = tsa.get_spectra(self.input.data, method=self.method)
+        f, spectrum = tsa.get_spectra(self.input, method=self.method)
         return f
 
     @desc.setattr_on_read
@@ -141,98 +103,27 @@ class CoherenceAnalyzer(BaseAnalyzer):
         The coherence between the different channels in the input TimeSeries
         object
         """
-
-        #XXX Calculate this from the standard output, instead of recalculating
-        #the coherence:
-
-        tseries_length = self.input.data.shape[0]
-        spectrum_length = self.spectrum.shape[-1]
-        coherence = np.zeros((tseries_length,
-                              tseries_length,
-                              spectrum_length))
-
-        for i in range(tseries_length):
-            for j in range(i, tseries_length):
-                coherence[i][j] = tsa.coherence_spec(self.spectrum[i][j],
-                                                     self.spectrum[i][i],
-                                                     self.spectrum[j][j])
-
-        idx = tril_indices(tseries_length, -1)
-        coherence[idx[0], idx[1], ...] = coherence[idx[1], idx[0], ...].conj()
-
-        return coherence
+        return np.abs(self.coherency) ** 2
 
     @desc.setattr_on_read
     def phase(self):
         """ The frequency-dependent phase relationship between all the pairwise
         combinations of time-series in the data"""
-
-        #XXX calcluate this from the standard output, instead of recalculating:
-
-        tseries_length = self.input.data.shape[0]
-        spectrum_length = self.spectrum.shape[-1]
-
-        phase = np.zeros((tseries_length,
-                            tseries_length,
-                            spectrum_length))
-
-        for i in range(tseries_length):
-            for j in range(i, tseries_length):
-                phase[i][j] = np.angle(
-                    self.spectrum[i][j])
-
-                phase[j][i] = np.angle(
-                    self.spectrum[i][j].conjugate())
+        phase = np.angle(self.coherency)
+        if self.unwrap_phases:
+            phase = np.unwrap(phase, axis=-1)
         return phase
 
     @desc.setattr_on_read
     def delay(self):
         """ The delay in seconds between the two time series """
-        p_shape = self.phase.shape[:-1]
-        delay = np.zeros(self.phase.shape)
-        for i in range(p_shape[0]):
-            for j in range(p_shape[1]):
-                this_phase = self.phase[i, j]
-                #If requested, unwrap the phases:
-                if self._unwrap_phases:
-                    this_phase = tsu.unwrap_phases(this_phase)
-
-                delay[i, j] = this_phase / (2 * np.pi * self.frequencies)
-
-        return delay
+        return self.phase / (2 * np.pi * self.frequencies)
 
     @desc.setattr_on_read
     def coherence_partial(self):
         """The partial coherence between data[i] and data[j], given data[k], as
         a function of frequency band"""
-
-        tseries_length = self.input.data.shape[0]
-        spectrum_length = self.spectrum.shape[-1]
-
-        p_coherence = np.zeros((tseries_length,
-                                tseries_length,
-                                tseries_length,
-                                spectrum_length))
-
-        for i in range(tseries_length):
-            for j in range(tseries_length):
-                for k in range(tseries_length):
-                    if j == k or i == k:
-                        pass
-                    else:
-                        p_coherence[i][j][k] = tsa.coherence_partial_spec(
-                            self.spectrum[i][j],
-                            self.spectrum[i][i],
-                            self.spectrum[j][j],
-                            self.spectrum[i][k],
-                            self.spectrum[j][k],
-                            self.spectrum[k][k])
-
-        idx = tril_indices(tseries_length, -1)
-        p_coherence[idx[0], idx[1], ...] =\
-                            p_coherence[idx[1], idx[0], ...].conj()
-
-        return p_coherence
+        return tsa.coherence_partial_spec(self.spectrum)
 
 
 class MTCoherenceAnalyzer(BaseAnalyzer):
