@@ -601,18 +601,6 @@ class MorletWaveletAnalyzer(BaseAnalyzer):
 
         if freqs is not None:
             self.freqs = np.array(freqs)
-        elif f_min is not None and f_max is not None and nfreqs is not None:
-            if log_spacing:
-                self.freqs = np.logspace(np.log10(f_min), np.log10(f_max),
-                                         num=nfreqs, endpoint=True)
-            else:
-                self.freqs = np.linspace(f_min, f_max, num=nfreqs,
-                                         endpoint=True)
-        else:
-            raise NotImplementedError
-
-        if sd is None:
-            self.sd = self.freqs * self.sd_rel
 
     @desc.setattr_on_read
     def analytic(self):
