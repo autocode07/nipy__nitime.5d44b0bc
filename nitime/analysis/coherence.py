@@ -14,7 +14,7 @@ from nitime.index_utils import tril_indices, triu_indices
 from .base import BaseAnalyzer
 
 
-class CoherenceAnalyzer(BaseAnalyzer):
+class CoherenceAnalyzer():
     """Analyzer object for coherence/coherency analysis """
 
     def __init__(self, input=None, method=None, unwrap_phases=False):
