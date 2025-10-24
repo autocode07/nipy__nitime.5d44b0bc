@@ -245,15 +245,6 @@ class TimeArray(np.ndarray, TimeInterface):
             val *= self._conversion_factor
         return np.ndarray.__setitem__(self, key, val)
 
-    def _convert_if_needed(self,val):
-        if not hasattr(val, '_conversion_factor'):
-            val = np.asarray(val)
-            if getattr(val, 'dtype', None) == np.int32:
-                # we'll overflow if val's dtype is np.int32
-                val = np.array(val, dtype=np.int64)
-            val *= self._conversion_factor
-        return val
-
     def __add__(self, val):
         val = self._convert_if_needed(val)
         return np.ndarray.__add__(self, val)
@@ -277,10 +268,6 @@ class TimeArray(np.ndarray, TimeInterface):
     def __gt__(self, val):
         val = self._convert_if_needed(val)
         return np.ndarray.__gt__(self, val)
-
-    def __le__(self, val):
-        val = self._convert_if_needed(val)
-        return np.ndarray.__le__(self, val)
 
     def __ge__(self, val):
         val = self._convert_if_needed(val)
@@ -376,27 +363,6 @@ class TimeArray(np.ndarray, TimeInterface):
             return self._index_after(t_e)
         else:
             raise ValueError('Invalid mode specification')
-
-    def _index_closest(self, t, tol=None):
-        d = np.abs(self - t)
-        if tol is None:
-            # If no tolerance is specified, use one clock tick of the
-            # base_unit:
-            tol = clock_tick
-
-        # tolerance is converted into a time-array, so that it does the
-        # right thing:
-        ttol = TimeArray(tol, time_unit=self.time_unit)
-        return np.where(d <= ttol)[0]
-
-    def _index_before(self, t):
-        # Use the standard Decorate-Sort-Undecorate (Schwartzian transform)
-        # pattern to find the right index.
-        cond = np.where(self <= t)[0]
-        if len(cond) == 0:
-            return cond
-        idx_max = self[cond].argmax()
-        return cond[idx_max]
 
     def _index_after(self, t):
         cond = np.where(t <= self)[0]
@@ -498,7 +464,7 @@ class TimeArray(np.ndarray, TimeInterface):
         else:
             return np.divide(self, d)
 
-    __truediv__ = __div__ # called by python3
+    __truediv__ = __div__
 
 # Globally define a single tick of the base unit:
 clock_tick = TimeArray(1, time_unit=base_unit)
